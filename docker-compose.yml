@@ -1,0 +1,212 @@
+name: commerce-observability
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: "${SQL_SA_PASSWORD:-LocalOnly_Commerce_2026!}"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "SQLCMD=/opt/mssql-tools18/bin/sqlcmd; [ -x $$SQLCMD ] || SQLCMD=/opt/mssql-tools/bin/sqlcmd; $$SQLCMD -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" -b -o /dev/null"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  users:
+    build:
+      context: .
+      dockerfile: src/Services/Users/Commerce.Users.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Urls: http://+:8080
+      ConnectionStrings__UsersDb: "Server=sqlserver,1433;Database=CommerceUsers;User Id=sa;Password=${SQL_SA_PASSWORD:-LocalOnly_Commerce_2026!};TrustServerCertificate=True;Encrypt=False"
+      Observability__Enabled: "true"
+      Observability__OtlpEndpoint: http://otel-collector:4317
+      Observability__Environment: docker-demo
+      Seed__Enabled: "true"
+      Demo__Enabled: "true"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  products:
+    build:
+      context: .
+      dockerfile: src/Services/Products/Commerce.Products.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Urls: http://+:8080
+      ConnectionStrings__ProductsDb: "Server=sqlserver,1433;Database=CommerceProducts;User Id=sa;Password=${SQL_SA_PASSWORD:-LocalOnly_Commerce_2026!};TrustServerCertificate=True;Encrypt=False"
+      Observability__Enabled: "true"
+      Observability__OtlpEndpoint: http://otel-collector:4317
+      Observability__Environment: docker-demo
+      Seed__Enabled: "true"
+      Demo__Enabled: "true"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  orders:
+    build:
+      context: .
+      dockerfile: src/Services/Orders/Commerce.Orders.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Urls: http://+:8080
+      ConnectionStrings__OrdersDb: "Server=sqlserver,1433;Database=CommerceOrders;User Id=sa;Password=${SQL_SA_PASSWORD:-LocalOnly_Commerce_2026!};TrustServerCertificate=True;Encrypt=False"
+      Services__Users__BaseUrl: http://users:8080
+      Services__Products__BaseUrl: http://products:8080
+      Observability__Enabled: "true"
+      Observability__OtlpEndpoint: http://otel-collector:4317
+      Observability__Environment: docker-demo
+      Seed__Enabled: "true"
+      Demo__Enabled: "true"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      users:
+        condition: service_started
+      products:
+        condition: service_started
+
+  gateway:
+    build:
+      context: .
+      dockerfile: src/Gateway/Commerce.Gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Urls: http://+:8080
+      ReverseProxy__Clusters__users__Destinations__primary__Address: http://users:8080/
+      ReverseProxy__Clusters__products__Destinations__primary__Address: http://products:8080/
+      ReverseProxy__Clusters__orders__Destinations__primary__Address: http://orders:8080/
+      Observability__Enabled: "true"
+      Observability__OtlpEndpoint: http://otel-collector:4317
+      Observability__Environment: docker-demo
+      Demo__Enabled: "true"
+    ports:
+      - "5000:8080"
+    depends_on:
+      users:
+        condition: service_started
+      products:
+        condition: service_started
+      orders:
+        condition: service_started
+
+  web:
+    build:
+      context: ./src/Web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8081}:8080"
+    depends_on:
+      gateway:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./infra/otel/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+      prometheus:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/var/loki
+    ports:
+      - "3100:3100"
+
+  grafana:
+    image: grafana/grafana:12.4.17
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/commerce-overview.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+
+volumes:
+  mssql-data:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

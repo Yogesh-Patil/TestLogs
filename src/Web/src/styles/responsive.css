@@ -1,0 +1,141 @@
+@media (max-width: 1120px) {
+  .user-picker {
+    max-width: 215px;
+  }
+
+  .user-picker select {
+    max-width: 130px;
+  }
+}
+
+@media (max-width: 900px) {
+  .site-header {
+    position: static;
+  }
+
+  .header-inner {
+    min-height: auto;
+    padding: 14px 0 10px;
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      'brand actions'
+      'nav nav';
+    gap: 10px 18px;
+  }
+
+  .brand {
+    grid-area: brand;
+  }
+
+  .header-actions {
+    grid-area: actions;
+  }
+
+  .main-nav {
+    grid-area: nav;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 760px) {
+  .container {
+    width: min(100% - 30px, 1260px);
+  }
+
+  .footer-inner {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 20px;
+  }
+}
+
+@media (max-width: 680px) {
+  .header-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'brand cart'
+      'user user'
+      'nav nav';
+    gap: 10px 12px;
+    padding: 12px 0 10px;
+  }
+
+  .header-actions {
+    display: contents;
+  }
+
+  .cart-button {
+    grid-area: cart;
+    justify-self: end;
+  }
+
+  .user-picker {
+    grid-area: user;
+    width: 100%;
+    max-width: none;
+    justify-self: stretch;
+  }
+
+  .user-picker-copy {
+    flex: 1;
+  }
+
+  .user-picker select {
+    max-width: none;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+    font-size: 0.87rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .announce {
+    font-size: 0.59rem;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  .brand-word {
+    font-size: 1.21rem;
+  }
+
+  .hero-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .hero-actions .btn {
+    width: 100%;
+  }
+
+  .cart-button {
+    padding: 8px 9px 8px 12px;
+    font-size: 0.82rem;
+  }
+
+  .toast {
+    border-radius: 18px;
+    width: max-content;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

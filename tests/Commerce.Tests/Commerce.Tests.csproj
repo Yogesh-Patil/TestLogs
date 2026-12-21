@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Contracts\Commerce.Contracts\Commerce.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Commerce.ServiceDefaults\Commerce.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\src\Services\Users\Commerce.Users.Api\Commerce.Users.Api.csproj" />
+    <ProjectReference Include="..\..\src\Services\Products\Commerce.Products.Api\Commerce.Products.Api.csproj" />
+    <ProjectReference Include="..\..\src\Services\Orders\Commerce.Orders.Api\Commerce.Orders.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

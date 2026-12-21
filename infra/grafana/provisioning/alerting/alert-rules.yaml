@@ -1,0 +1,364 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: commerce-slo
+    folder: Commerce Observability
+    interval: 10s
+    rules:
+      - uid: commerce-api-p95-high
+        title: Commerce API P95 latency above 750 ms
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                max by (service_name) (
+                  histogram_quantile(0.95,
+                    sum by (le, service_name) (
+                      rate(http_server_request_duration_seconds_bucket{service_name=~"gateway|orders|products|users"}[5m])
+                    )
+                  )
+                )
+                and on (service_name)
+                (
+                  sum by (service_name) (
+                    rate(http_server_request_duration_seconds_count{service_name=~"gateway|orders|products|users"}[5m])
+                  ) > 0.2
+                )
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.75]
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: warning
+          team: commerce
+          signal: latency
+          slo: api-p95
+        annotations:
+          summary: "P95 request latency for {{ $labels.service_name }} exceeded 0.75 s for 2 minutes."
+          description: >-
+            Tuned latency rule with a minimum-traffic guard (0.2 req/s per service) and a 2 minute hold.
+            True positive: run the checkout load with SCENARIO=slow-order or slow-product for at least 3 minutes.
+            The guard keeps a lone slow request during quiet browsing from paging.
+          runbook: README.md#alert-quality-lab
+
+      - uid: commerce-api-5xx-ratio
+        title: Commerce API 5xx error ratio above 5 percent
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                (
+                  sum by (service_name) (
+                    rate(http_server_request_duration_seconds_count{service_name=~"gateway|orders|products|users", http_response_status_code=~"5.."}[5m])
+                  )
+                  /
+                  sum by (service_name) (
+                    rate(http_server_request_duration_seconds_count{service_name=~"gateway|orders|products|users"}[5m])
+                  )
+                )
+                and on (service_name)
+                (
+                  sum by (service_name) (
+                    rate(http_server_request_duration_seconds_count{service_name=~"gateway|orders|products|users"}[5m])
+                  ) > 0.1
+                )
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: critical
+          team: commerce
+          signal: errors
+          slo: api-availability
+        annotations:
+          summary: "{{ $labels.service_name }} is returning 5xx for more than 5% of requests."
+          description: >-
+            True positive: k6 checkout with SCENARIO=order-error (Orders returns 503) or
+            SCENARIO=product-error (Products returns 503 and Orders maps it to dependency_unavailable).
+            Requires volume so a single 404 or a single synthetic 503 does not page.
+          runbook: README.md#alert-quality-lab
+
+      - uid: commerce-dependency-failures
+        title: Commerce order dependency failures elevated
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                sum(
+                  rate(commerce_orders_rejected_total{service_name="orders", failure_reason="dependency_unavailable"}[2m])
+                )
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.05]
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: warning
+          team: commerce
+          signal: business-errors
+          slo: checkout-dependencies
+        annotations:
+          summary: "Orders is rejecting more than 3 checkout attempts per minute because a dependency is unavailable."
+          description: >-
+            Driven by the Commerce.Orders counter commerce.orders.rejected with failure_reason=dependency_unavailable.
+            True positive: checkout load with SCENARIO=product-error. Client mistakes such as user_not_found,
+            product_unavailable and idempotency_conflict are intentionally excluded from this alert.
+          runbook: README.md#alert-quality-lab
+
+      - uid: commerce-order-duration-p95
+        title: Commerce order creation P95 above 750 ms
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                max(
+                  histogram_quantile(0.95,
+                    sum by (le) (
+                      rate(commerce_orders_creation_duration_seconds_bucket{service_name="orders", order_outcome="created"}[5m])
+                    )
+                  )
+                )
+                and on ()
+                (
+                  sum(rate(commerce_orders_creation_duration_seconds_count{service_name="orders"}[5m])) > 0.1
+                )
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.75]
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: warning
+          team: commerce
+          signal: latency
+          slo: order-creation
+        annotations:
+          summary: "Successful Orders creation P95 exceeded 0.75 s for 2 minutes."
+          description: >-
+            Derived from the Commerce.Orders histogram commerce.orders.creation.duration, which covers handler work,
+            dependency lookups and persistence. True positive: SCENARIO=slow-product adds 1.5 s inside the handler.
+            Deliberate blind spot: SCENARIO=slow-order injects delay in middleware before the handler, so this rule
+            stays green (false negative) while the HTTP server P95 rule fires.
+          runbook: README.md#alert-quality-lab
+
+      - uid: commerce-telemetry-target-down
+        title: Commerce telemetry pipeline target down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                min(up{job=~"prometheus|otel-collector|tempo|loki"})
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        isPaused: false
+        labels:
+          severity: warning
+          team: commerce
+          signal: telemetry
+          slo: observability
+        annotations:
+          summary: "At least one telemetry backend scrape target has been down for 2 minutes."
+          description: >-
+            Scrapes Prometheus, OTel Collector, Tempo and Loki. If one of these targets is down, metrics,
+            traces or logs may have gaps even while the storefront still serves traffic. Check docker compose ps
+            and the logs of the unhealthy component.
+
+  - orgId: 1
+    name: commerce-alert-quality
+    folder: Commerce Observability
+    interval: 10s
+    rules:
+      - uid: commerce-noisy-any-5xx
+        title: "Training rule: any 5xx in 2 minutes (intentionally noisy)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              legendFormat: __auto
+              expr: |-
+                sum by (service_name) (
+                  increase(http_server_request_duration_seconds_count{service_name=~"gateway|orders|products|users", http_response_status_code=~"5.."}[2m])
+                )
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: info
+          team: commerce
+          signal: noise
+          alert_quality: false-positive-demo
+        annotations:
+          summary: "Noisy training rule fired for {{ $labels.service_name }} after any 5xx."
+          description: >-
+            Deliberately low-precision control rule with no traffic floor and no hold period. One failed request
+            makes it fire for up to two minutes, which makes it a false-positive/noise candidate. Compare it
+            with the tuned 5xx ratio rule to see why volume guards and for-durations matter.
+          runbook: README.md#alert-quality-lab

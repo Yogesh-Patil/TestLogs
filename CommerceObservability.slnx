@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Contracts/Commerce.Contracts/Commerce.Contracts.csproj" />
+    <Project Path="src/BuildingBlocks/Commerce.ServiceDefaults/Commerce.ServiceDefaults.csproj" />
+    <Project Path="src/Gateway/Commerce.Gateway/Commerce.Gateway.csproj" />
+    <Project Path="src/Services/Users/Commerce.Users.Api/Commerce.Users.Api.csproj" />
+    <Project Path="src/Services/Products/Commerce.Products.Api/Commerce.Products.Api.csproj" />
+    <Project Path="src/Services/Orders/Commerce.Orders.Api/Commerce.Orders.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Commerce.Tests/Commerce.Tests.csproj" />
+  </Folder>
+</Solution>
