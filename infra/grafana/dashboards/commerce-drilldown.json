@@ -446,7 +446,7 @@
         {
           "datasource": { "type": "loki", "uid": "loki" },
           "editorMode": "code",
-          "expr": "{service_name=~\"$service\"}",
+          "expr": "{service_name=~\"$service\", service_name=~\".+\"}",
           "queryType": "range",
           "refId": "A"
         }

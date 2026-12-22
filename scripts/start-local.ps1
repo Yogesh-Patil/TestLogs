@@ -120,6 +120,7 @@ $observabilityEnv = @{
     Observability__Enabled = 'true'
     Observability__OtlpEndpoint = 'http://localhost:4317'
     Observability__Environment = 'local-windows'
+    OTEL_METRIC_EXPORT_INTERVAL = '15000'
 }
 
 $usersEnv = @{

@@ -101,7 +101,7 @@ The script builds `CommerceObservability.slnx`, then starts these native process
 | Web (Vite) | `node` + `node_modules/vite/bin/vite.js` | <http://localhost:8081> |
 | SQL Server | existing Windows service | `localhost:1433` |
 
-`start-local.ps1` sets `ASPNETCORE_ENVIRONMENT=Development`, `Seed__Enabled=true`, `Demo__Enabled=true`, `Observability__Enabled=true`, `Observability__OtlpEndpoint=http://localhost:4317` and `Observability__Environment=local-windows` for the services. It is idempotent: components that are already running are skipped, so it can also restart a single stopped component. Use `-SkipBuild` to skip the .NET build or `-NoWeb` to skip Vite.
+`start-local.ps1` sets `ASPNETCORE_ENVIRONMENT=Development`, `Seed__Enabled=true`, `Demo__Enabled=true`, `Observability__Enabled=true`, `Observability__OtlpEndpoint=http://localhost:4317`, `Observability__Environment=local-windows` and `OTEL_METRIC_EXPORT_INTERVAL=15000` for the services. It is idempotent: components that are already running are skipped, so it can also restart a single stopped component. Use `-SkipBuild` to skip the .NET build or `-NoWeb` to skip Vite.
 
 Runtime files stay out of git under `.local/`:
 
@@ -272,7 +272,7 @@ Expected Prometheus metric names and key labels after the Collector translation 
 
 The latency histograms use explicit buckets at 5 ms, 10 ms, 25 ms, 50 ms, 100 ms, 250 ms, 500 ms, 750 ms, 1 s, 1.5 s, 2.5 s, 5 s and 10 s, so P50/P95/P99 panels are computed from histograms rather than averaged durations. Logs are sent to Loki with `service_name` indexed and the configured structured metadata fields; the dashboards do not parse or assume a specific log-line text format.
 
-The default OTel metric export interval is 60 seconds. Allow up to a minute after traffic or a scenario run for new metric samples to appear in Prometheus, dashboards and alert evaluations.
+The local `start-local.ps1` sets `OTEL_METRIC_EXPORT_INTERVAL=15000`, so services export metrics every 15 seconds. If you run a service manually with `dotnet run`, the OpenTelemetry SDK default is 60 seconds. The Prometheus datasource declares a 30-second scrape interval (`timeInterval: 30s`), which keeps Grafana's `$__rate_interval` at 2 minutes or more so dashboard rate and histogram queries stay populated at either export cadence.
 
 Example checks:
 
@@ -292,7 +292,9 @@ $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encodin
 
 ## Grafana dashboards
 
-Both dashboards are provisioned from `infra/grafana/dashboards` (rendered into `.local/config/grafana/provisioning`) and refresh every 10 seconds. Grafana's default home dashboard points to `commerce-overview.json`.
+Both dashboards are provisioned from `infra/grafana/dashboards` and refresh every 10 seconds. Grafana's default home dashboard points to `commerce-overview.json`.
+
+The dashboards show live telemetry, not seeded database rows. Immediately after a reset with no browser or API traffic, request-rate panels can show 0 and latency/order panels can be empty; open the storefront or run a scenario and allow one export interval (~15 seconds) for the panels to populate. The Telemetry scrape targets panel remains populated while Prometheus is up. The Prometheus datasource uses `timeInterval: 30s`, so `$__rate_interval` is at least 2 minutes and rate panels do not go empty between metric exports.
 
 - **Commerce Overview — RED & Orders**: <http://localhost:3000/d/commerce-overview>
   - Template variables: Service (multi + All), Route (multi + All), Environment (multi + All).
@@ -301,7 +303,7 @@ Both dashboards are provisioned from `infra/grafana/dashboards` (rendered into `
 - **Commerce Drilldown & Alert Quality**: <http://localhost:3000/d/commerce-drilldown>
   - Focuses on one selected service (defaults to `orders`) with route/environment filters.
   - Compares server P95 against the Orders handler-creation P95 with a 0.75 s threshold line, and 5xx ratio against the 5% tuned threshold.
-  - Loki logs panel filtered by `service_name`; click a linked `trace_id` derived field to open Tempo.
+  - Loki logs panel filtered by `service_name` and valid for both All and a selected service; click a linked `trace_id` derived field to open Tempo.
   - Alert list for `Commerce Observability` alerts.
 
 ## Alert quality lab
@@ -326,7 +328,7 @@ Start from a clean state before a controlled evaluation:
 .\scripts\start-local.ps1
 ```
 
-Wait about 60 seconds for the first OTel metric export, then confirm the baseline:
+Wait about 20 seconds for the first OTel metric export (the local stack exports every 15 seconds), then confirm the baseline:
 
 ```powershell
 .\scripts\check-alerts.ps1
@@ -404,7 +406,7 @@ Expected alert matrix:
 
 Timing caveats:
 
-- OTel metric export interval defaults to 60 seconds, so new samples can take up to a minute to reach Prometheus.
+- The local stack exports OTel metrics every 15 seconds, so new samples reach Prometheus within roughly 15-30 seconds. A manually run service without `OTEL_METRIC_EXPORT_INTERVAL` uses the 60-second default; the dashboards stay valid because `$__rate_interval` is at least 2 minutes.
 - Tuned rules use 1-2 minute `for` holds; poll after the load ends rather than checking immediately.
 - Rates use 2-minute to 5-minute windows, so previous scenarios can overlap. Reset (`.\scripts\reset-local.ps1` + `.\scripts\start-local.ps1`) between controlled runs if you need a quiet baseline.
 - The metrics use `deployment.environment.name=local-windows` for services and `demo` for browser spans; both appear in the Environment dashboard variable.
@@ -495,7 +497,7 @@ $promtool = Get-ChildItem .local\tools -Recurse -Filter promtool.exe | Select-Ob
 - **SQL Server login or connection failure:** verify the SQL Server service is running (`Get-Service MSSQLSERVER`, or your named instance), test with `sqlcmd -S localhost,1433 -E -C -Q "SELECT 1"`, and make sure your Windows user can sign in and create databases. If your SQL Server uses a different instance or port, update `ConnectionStrings__UsersDb`, `ConnectionStrings__ProductsDb` and `ConnectionStrings__OrdersDb` in the three `appsettings.json` files (or set them as environment variables). If you use SQL authentication instead of Windows authentication, set `User Id=...;Password=...` in those connection strings and rerun `.\scripts\setup-local.ps1 -SkipSqlCheck` if `sqlcmd` Windows auth is unavailable.
 - **Port already in use:** ports `3000`, `3100`, `3200`, `4317`, `4318`, `5000`, `5101`, `5102`, `5103`, `8081`, `8888`, `9090`, `13133`, `14317`, `14318`, `9095`, `9096` must be free. Run `.\scripts\status-local.ps1`, stop conflicting processes, or change the host port in the corresponding config plus `scripts/start-local.ps1` and `scripts/setup-local.ps1` tokens. Note that port `8080` is not used by the local stack.
 - **Tool download failed:** rerun `.\scripts\setup-local.ps1`. Incomplete archives are kept in `.local\downloads`; delete the failed archive and retry. Already-installed tools are skipped.
-- **No traces, metrics or logs after startup:** run `.\scripts\status-local.ps1` and inspect `.local\logs\*.out.log` / `*.err.log` plus `.local\logs\grafana\grafana.log`. Confirm Prometheus targets are `up` (`http://localhost:9090/targets`) and wait up to 60 seconds for the first metric export. A one-off Loki `empty ring` message during startup is harmless.
+- **No traces, metrics or logs after startup:** run `.\scripts\status-local.ps1` and inspect `.local\logs\*.out.log` / `*.err.log` plus `.local\logs\grafana\grafana.log`. Confirm Prometheus targets are `up` (`http://localhost:9090/targets`) and wait up to 20 seconds for the first metric export. A one-off Loki `empty ring` message during startup is harmless.
 - **Grafana dashboard or alert provisioning issues:** inspect `.local\logs\grafana\grafana.log`; dashboards live under `infra/grafana/dashboards`, and datasource/dashboard/alert templates live under `infra/grafana/provisioning`. Re-run `.\scripts\setup-local.ps1` after editing them, then `.\scripts\start-local.ps1`.
 - **Frontend proxy errors:** make sure the gateway is healthy on `http://localhost:5000/health/ready` and Vite is running on `8081`; restart the web process with `.\scripts\stop-local.ps1 -Name web` followed by `.\scripts\start-local.ps1`.
 - **Reset everything:** `.\scripts\reset-local.ps1` stops all processes, removes `.local\data` and `.local\logs`, drops `CommerceUsers`, `CommerceProducts` and `CommerceOrders`, and leaves downloaded tools and rendered configs in place. The next `start-local.ps1` runs fresh migrations, seeds and Grafana provisioning.

@@ -10,7 +10,7 @@ datasources:
     editable: false
     jsonData:
       httpMethod: POST
-      timeInterval: 10s
+      timeInterval: 30s
       exemplarTraceIdDestinations:
         - name: traceID
           datasourceUid: tempo
