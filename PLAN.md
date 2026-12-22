@@ -1,102 +1,58 @@
-# Remaining Plan — Commerce Observability Demo
+# Remaining Plan — Commerce Observability Demo (Native Windows)
 
-Updated: 2026-12-21
+Updated: 2026-12-22
 
-Required implementation and validation work is complete. The only remaining item is optional cleanup of OpenTelemetry Collector deprecation warnings, followed by a regression check. Keep this plan updated if new issues are found.
+Docker has been removed from the local workflow. The stack runs natively on Windows with PowerShell 7 and the pinned tools under `.local/tools`; `README.md` is the primary runbook. This file tracks remaining optional work and the last verification baseline.
 
 ## Current Baseline
 
-- Stack is running from a fresh reset (`docker compose down -v` then `docker compose up -d`); all 11 services are up and SQL Server is healthy.
-- Storefront: `http://localhost:8081`
-- API gateway: `http://localhost:5000`
-- Grafana: `http://localhost:3000` (`admin` / `admin`, anonymous Viewer enabled)
-- Prometheus: `http://localhost:9090`; Collector metrics: `http://localhost:8888/metrics`
-- Tempo: `http://localhost:3200`; Loki: `http://localhost:3100`
-- Alert baseline: all six Grafana alert rules are normal/inactive; active Alertmanager alerts = 0.
-- Static verification passed:
-  - `dotnet test CommerceObservability.slnx --nologo` -> 61 passed
-  - `npm run lint && npm run build` in `src/Web` -> passed
-  - `docker compose config --quiet` -> passed
-  - All Compose/Collector/Prometheus/Tempo/Loki/Grafana YAML and dashboard JSON parse successfully.
-- k6 and alert validation passed:
-  - Clean baseline: 901 iterations, 100% checks, 0 failures, P95 ~30 ms, tuned alerts normal.
-  - `slow-order`: server P95 fired for `gateway` and `orders`; `commerce-order-duration-p95` stayed normal (expected blind spot).
-  - `slow-product`: server P95 fired for `gateway`/`orders`/`products`; `commerce-order-duration-p95` fired.
-  - `order-error`: 5xx-ratio and noisy rules fired for `gateway`/`orders`; dependency-failure rule stayed normal.
-  - `product-error`: 5xx-ratio fired for all three services; dependency-failure rule fired (~5/s dependency rejections).
-  - Single-request noisy contrast: noisy rule fired for `gateway`/`orders`, all tuned rules stayed normal, and noisy auto-resolved after its 2m window.
-- Repository working tree was clean before adding this plan file.
+- Fresh local reset and start (`.\scripts\reset-local.ps1` then `.\scripts\start-local.ps1`): all 10 local processes healthy (Tempo, Loki, Prometheus, OTel Collector, Users, Products, Orders, Gateway, Grafana, Web), SQL Server reachable on `localhost:1433` with Windows authentication.
+- Seeded data on fresh databases: 25 users, 38 products, 120 historical orders.
+- Storefront: `http://localhost:8081`; gateway: `http://localhost:5000`; Grafana: `http://localhost:3000` (`admin` / `admin`, anonymous Viewer).
+- Prometheus: `http://localhost:9090` (targets `prometheus`, `otel-collector`, `tempo`, `loki` all `up`); Collector metrics: `http://localhost:8888`; Tempo: `http://localhost:3200`; Loki: `http://localhost:3100`.
+- Collector config migrated off deprecated components: exporters `otlp_grpc/tempo` and `otlp_http/loki`, batching via `queue_batch` processor. Startup logs show no deprecation warnings.
+- Traces, logs and metrics verified after migration: an order request produced a Tempo trace spanning gateway/orders/products/users, Loki order logs, and Prometheus HTTP histograms.
+- Grafana provisioning verified: datasources `prometheus`/`tempo`/`loki`, dashboards `commerce-overview`/`commerce-drilldown`, six alert rules.
 
-## Pending Tasks
+### Verification Results
 
-### P1 (Optional) — Remove OpenTelemetry Collector deprecation warnings
+- `dotnet test CommerceObservability.slnx --nologo` (with the local stack stopped): 61 passed.
+- `npm run lint` and `npm run build` in `src/Web`: passed.
+- All `scripts/*.ps1` parse cleanly; `promtool check config .local\config\prometheus.yml` succeeds.
+- Clean alert baseline after fresh start: 6 rules, 0 firing/pending.
+- Final clean reset after scenario validation: all 10 processes healthy, fresh seed counts restored (25 users / 38 products / 120 orders), 6 rules inactive, 0 firing/pending.
+- Full 3-minute `slow-order` k6 run (`-Rate 5`): 901 iterations, 903 HTTP requests, 0 HTTP failures, 100% checks, P95 ~1.53 s.
+  - Server P95 (`gateway`/`orders`) ~2.45 s; `commerce-api-p95-high` fired for `gateway`/`orders` after its hold; `commerce-order-duration-p95` stayed inactive (expected middleware blind spot).
+  - Metrics: server P95 ~2.45 s for gateway/orders; order creation P95 ~22 ms.
+- Earlier short native smoke runs of all five scenarios passed 100% k6 checks and produced the expected alert families; full-duration native runs for `slow-product`, `product-error` and `order-error` are optional.
 
-Collector version `0.167.0` currently logs these warnings:
+## Pending / Optional Tasks
 
-- `"otlp" alias is deprecated; use "otlp_grpc" instead` (exporter `otlp/tempo`)
-- `"otlphttp" alias is deprecated; use "otlp_http" instead` (exporter `otlphttp/loki`)
-- `The batch processor is deprecated. Use exporter-level batching or the queue_batch processor.` Follow `https://opentelemetry.io/blog/2026/collector-batching-migration/`
+### P1 (Optional) — Full-duration native scenario confirmation
 
-File: `infra/otel/otel-collector.yaml`
+- Run `slow-product`, `product-error`, and `order-error` for their full durations (3m for `slow-product`, 2m for the error scenarios) from a clean reset if a complete native-host alert matrix record is desired.
+- Expected matrix is documented in `README.md#alert-quality-lab`; use `.\scripts\check-alerts.ps1 -Watch -Seconds 180`.
 
-Steps:
+### P2 (Optional) — Clean final state
 
-1. Rename exporters and all pipeline references:
-   - `otlp/tempo` -> `otlp_grpc/tempo` (keep `endpoint: tempo:4317` and `tls.insecure: true`)
-   - `otlphttp/loki` -> `otlp_http/loki` (keep `endpoint: http://loki:3100/otlp`)
-2. Migrate batching away from the deprecated `batch` processor using the linked migration guide:
-   - Preserve equivalent batching behavior (`timeout: 2s`, `send_batch_size: 1024`) via exporter-level batching or `queue_batch`.
-   - Preserve `memory_limiter` behavior and keep traces/metrics/logs pipelines intact.
-   - Do not remove the Prometheus remote-write exporter queue/retry settings.
-3. Validate and recreate Collector:
-   - `docker compose config --quiet`
-   - `docker compose up -d --force-recreate otel-collector` (or full reset if required)
-   - Verify Collector config has no deprecated components left.
-4. Check logs:
-   - `docker compose logs --no-color otel-collector` should show no deprecation warnings and no new errors.
-   - Collector health port `13133` is not published to the host; do not probe `localhost:13133`.
-5. Regression verification:
-   - Wait at least 60 seconds for the default OTel metric export interval, then verify Prometheus targets `otel-collector`, `tempo`, `prometheus`, and `loki` are all `up`.
-   - Confirm metrics families are present: `http_server_request_duration_seconds_*`, `commerce_orders_*`, `dotnet_*`.
-   - Send/load a request and confirm a Tempo trace contains gateway, Orders, Products, and SQL spans; confirm its trace ID links logs in Loki.
-   - Run a clean k6 baseline for 3 minutes and confirm 100% checks, 0 failures, normal latency, and all tuned alerts normal.
-6. Final static checks and clean state:
-   - `dotnet test CommerceObservability.slnx --nologo` (expect 61 passed)
-   - `npm run lint && npm run build` in `src/Web`
-   - `docker compose config --quiet`
-   - Reset to clean baseline if any fault scenario was run: `docker compose down -v; docker compose up -d`, then verify readiness and 0 active alerts.
-
-### P2 (Optional) — Preserve notes and logs
-
-- k6 run logs are in `C:\Users\Patil\AppData\Local\Temp\opencode\k6-*.log`.
-- Helper scripts are in `C:\Users\Patil\AppData\Local\Temp\opencode\`:
-  - `alert_state.py`, `metrics_snapshot.py`, `wait_ready.py`, `runtime_verify.py`, `check_grafana_config.py`, `validate_configs.py`
-- `wait_ready.py` was updated to exclude the unpublished Collector host health check.
-- `api_smoke.py` contains known invalid `totalCount` assertions (`items`/`total` schema is correct); do not treat those failures as API bugs.
-- Do not commit changes unless explicitly requested.
+- After any fault validation, restore the quiet baseline:
+  - `.\scripts\reset-local.ps1`
+  - `.\scripts\start-local.ps1`
+  - Wait ~60 s, then `.\scripts\check-alerts.ps1` should report 0 firing/pending.
 
 ## Runbook and Cautions
 
-- Run a k6 scenario with:
+- Start/stop/inspect: `.\scripts\start-local.ps1`, `.\scripts\stop-local.ps1`, `.\scripts\status-local.ps1`.
+- Restart one component: `.\scripts\stop-local.ps1 -Name <component>` then `.\scripts\start-local.ps1`.
+- Run a scenario: `.\scripts\run-scenario.ps1 -Scenario <scenario> -Duration <duration> -Rate <rate>`.
+- Alert watch: `.\scripts\check-alerts.ps1 -Watch -Seconds 180`.
+- Stop the stack before `dotnet test`; running service executables lock the Debug assemblies.
+- OTel metric export interval is 60 s; allow time before evaluating dashboards/alerts. Tuned rules use 1–2 minute holds; rate windows are 2–5 minutes, so previous scenarios can overlap unless reset.
+- Host port `8080` is occupied by an unrelated service and returns HTTP 403; the local storefront uses `http://localhost:8081`.
+- Do not kill the user's interactive browser window titled `Stockroom`; it can add small manual traffic/5xx noise. Reset before controlled alert assertions.
+- Do not commit changes unless explicitly requested.
 
-  ```powershell
-  docker run --rm --network commerce-observability_default `
-    -e BASE_URL=http://web:8080 -e SCENARIO=<scenario> -e DURATION=<duration> -e K6_NO_COLOR=true `
-    -v "D:\YogeshWork_new01\OpenCode\TestLogs\tests\k6:/scripts:ro" `
-    grafana/k6:1.8.3 run /scripts/checkout.js
-  ```
+## Historical Notes
 
-- Scenarios: `clean`, `slow-order`, `slow-product`, `order-error`, `product-error`.
-- Alert behavior matrix:
-  - Clean: all rules normal/inactive.
-  - `slow-order`: `commerce-api-p95-high` fires (`gateway`/`orders`); `commerce-order-duration-p95` stays normal.
-  - `slow-product`: `commerce-api-p95-high` and `commerce-order-duration-p95` fire.
-  - `order-error`: `commerce-api-5xx-ratio` and `commerce-noisy-any-5xx` fire (`gateway`/`orders`); `commerce-dependency-failures` stays normal.
-  - `product-error`: `commerce-api-5xx-ratio` fires for `gateway`/`orders`/`products`; `commerce-dependency-failures` fires.
-- Alert timing caveats:
-  - OTel default metric export interval is 60s; allow time for samples before evaluating dashboards/alerts.
-  - Tuned rules use 2-minute `for` holds; poll alert state after load ends instead of checking immediately.
-  - `commerce-api-5xx-ratio` has a rate guard; isolated error requests (e.g. one `order-error`) should fire only the noisy rule, not tuned rules.
-- Do not kill the user's interactive Chrome window titled `Stockroom`; it can add small manual traffic/5xx noise. Account for it or reset volumes before controlled alert assertions.
-- Host port `8080` is occupied by an unrelated service and returns HTTP 403; use `http://localhost:8081` for the storefront.
-- Reset clean state after fault tests: `docker compose down -v` then `docker compose up -d`; verify readiness and zero active alerts.
+- Earlier Docker-based validation (before the Windows migration) completed the same alert matrix: clean baseline, `slow-order` blind spot, `slow-product` double latency alerts, `order-error` tuned 5xx + noisy rule, `product-error` dependency failures, and single-request noisy contrast.
+- Old temporary helper scripts/logs under `C:\Users\Patil\AppData\Local\Temp\opencode\` are not required for the native workflow.
