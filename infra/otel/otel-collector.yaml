@@ -11,20 +11,28 @@ processors:
     check_interval: 1s
     limit_percentage: 80
     spike_limit_percentage: 20
-  batch:
-    timeout: 2s
-    send_batch_size: 1024
+  queue_batch:
+    num_consumers: 1
+    sizer: requests
+    queue_size: 1000
+    block_on_overflow: true
+    wait_for_result: false
+    batch:
+      enabled: true
+      sizer: items
+      min_size: 1024
+      flush_timeout: 2s
 
 exporters:
-  otlp/tempo:
-    endpoint: tempo:4317
+  otlp_grpc/tempo:
+    endpoint: 127.0.0.1:14317
     tls:
       insecure: true
-  otlphttp/loki:
-    endpoint: http://loki:3100/otlp
+  otlp_http/loki:
+    endpoint: http://127.0.0.1:3100/otlp
   prometheus_remote_write:
     http:
-      endpoint: http://prometheus:9090/api/v1/write
+      endpoint: http://127.0.0.1:9090/api/v1/write
       tls:
         insecure: true
     resource_constant_labels:
@@ -54,13 +62,13 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlp/tempo]
+      processors: [memory_limiter, queue_batch]
+      exporters: [otlp_grpc/tempo]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, queue_batch]
       exporters: [prometheus_remote_write]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/loki]
+      processors: [memory_limiter, queue_batch]
+      exporters: [otlp_http/loki]

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Commerce.ServiceDefaults;
 
-/// <summary>Small startup retry loop so local compose can start SQL Server slowly.</summary>
+/// <summary>Small startup retry loop so local SQL Server can finish starting slowly.</summary>
 public static class DatabaseRetry
 {
     public static async Task MigrateAsync(

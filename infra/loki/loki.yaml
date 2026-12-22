@@ -7,11 +7,11 @@ server:
 
 common:
   instance_addr: 127.0.0.1
-  path_prefix: /loki
+  path_prefix: __LOKI_DATA_DIR__
   storage:
     filesystem:
-      chunks_directory: /loki/chunks
-      rules_directory: /loki/rules
+      chunks_directory: __LOKI_DATA_DIR__/chunks
+      rules_directory: __LOKI_DATA_DIR__/rules
   replication_factor: 1
   ring:
     kvstore:
@@ -29,10 +29,10 @@ schema_config:
 
 storage_config:
   filesystem:
-    directory: /loki/chunks
+    directory: __LOKI_DATA_DIR__/chunks
   tsdb_shipper:
-    active_index_directory: /loki/tsdb-index
-    cache_location: /loki/tsdb-cache
+    active_index_directory: __LOKI_DATA_DIR__/tsdb-index
+    cache_location: __LOKI_DATA_DIR__/tsdb-cache
 
 limits_config:
   allow_structured_metadata: true
@@ -42,7 +42,7 @@ limits_config:
   ingestion_burst_size_mb: 32
 
 compactor:
-  working_directory: /loki/compactor
+  working_directory: __LOKI_DATA_DIR__/compactor
   compaction_interval: 10m
   retention_enabled: true
   retention_delete_delay: 2h

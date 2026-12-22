@@ -301,8 +301,8 @@ groups:
           summary: "At least one telemetry backend scrape target has been down for 2 minutes."
           description: >-
             Scrapes Prometheus, OTel Collector, Tempo and Loki. If one of these targets is down, metrics,
-            traces or logs may have gaps even while the storefront still serves traffic. Check docker compose ps
-            and the logs of the unhealthy component.
+            traces or logs may have gaps even while the storefront still serves traffic. Check the local
+            process status and the logs of the unhealthy component.
 
   - orgId: 1
     name: commerce-alert-quality
