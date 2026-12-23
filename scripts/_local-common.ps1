@@ -89,6 +89,7 @@ function Start-LocalProcess {
     }
 
     Set-Content -LiteralPath (Join-Path $PidsRoot "$Name.pid") -Value $process.Id -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $PidsRoot "$Name.name") -Value $process.ProcessName -Encoding ascii
     return $process
 }
 
@@ -109,13 +110,34 @@ function Get-LocalPid {
     return $null
 }
 
+function Get-LocalProcessName {
+    param([Parameter(Mandatory)][string]$Name)
+    $nameFile = Join-Path $PidsRoot "$Name.name"
+    if (-not (Test-Path -LiteralPath $nameFile)) {
+        return $null
+    }
+    $value = (Get-Content -LiteralPath $nameFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        return $null
+    }
+    return $value.Trim()
+}
+
 function Get-RunningLocalProcess {
     param([Parameter(Mandatory)][string]$Name)
     $processId = Get-LocalPid $Name
     if ($null -eq $processId) {
         return $null
     }
-    return Get-Process -Id $processId -ErrorAction SilentlyContinue
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
+        return $null
+    }
+    $expectedName = Get-LocalProcessName $Name
+    if ($null -ne $expectedName -and $process.ProcessName -ne $expectedName) {
+        return $null
+    }
+    return $process
 }
 
 function Test-PortInUse {
@@ -184,13 +206,20 @@ function Stop-LocalProcessByName {
     param([Parameter(Mandatory)][string]$Name)
     $processId = Get-LocalPid $Name
     $pidFile = Join-Path $PidsRoot "$Name.pid"
+    $nameFile = Join-Path $PidsRoot "$Name.name"
     if ($null -ne $processId) {
         $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
         if ($null -ne $process) {
-            & taskkill.exe /PID $processId /T /F *> $null
+            $expectedName = Get-LocalProcessName $Name
+            if ($null -eq $expectedName -or $process.ProcessName -eq $expectedName) {
+                & taskkill.exe /PID $processId /T /F *> $null
+            }
         }
     }
     if (Test-Path -LiteralPath $pidFile) {
         Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $nameFile) {
+        Remove-Item -LiteralPath $nameFile -Force -ErrorAction SilentlyContinue
     }
 }
